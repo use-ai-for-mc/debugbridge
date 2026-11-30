@@ -93,13 +93,14 @@ jobs:
 
       - name: Build Fabric 26.x mods
         working-directory: mod
-        run: ./gradlew :fabric-26.1:build :fabric-26.2-dev:build --no-daemon
+        run: ./gradlew :fabric-26.1:build :fabric-26.2-dev:build :fabric-26.3:build --no-daemon
 
       - name: Verify the web UI is bundled in the jars
         working-directory: mod
         run: |
           for jar in fabric-26.1/build/libs/debugbridge-26.1-*[0-9].jar \
-                     fabric-26.2-dev/build/libs/debugbridge-26.2-*[0-9].jar; do
+                     fabric-26.2-dev/build/libs/debugbridge-26.2-*[0-9].jar \
+                     fabric-26.3/build/libs/debugbridge-26.3-*[0-9].jar; do
             unzip -p "$jar" 'META-INF/jars/core-*.jar' > /tmp/core-nested.jar
             unzip -l /tmp/core-nested.jar | grep -q 'webui/index.html' \
               || { echo "::error::$jar is missing the bundled web UI"; exit 1; }
@@ -126,6 +127,17 @@ jobs:
             !mod/fabric-26.2-dev/build/libs/*-sources.jar
             !mod/fabric-26.2-dev/build/libs/*-dev*.jar
             !mod/fabric-26.2-dev/build/libs/*-javadoc.jar
+          if-no-files-found: error
+
+      - name: Upload 26.3 release artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-fabric-26.3
+          path: |
+            mod/fabric-26.3/build/libs/debugbridge-26.3-*[0-9].jar
+            !mod/fabric-26.3/build/libs/*-sources.jar
+            !mod/fabric-26.3/build/libs/*-dev*.jar
+            !mod/fabric-26.3/build/libs/*-javadoc.jar
           if-no-files-found: error
 
   build-and-release:
@@ -164,7 +176,13 @@ jobs:
           name: release-fabric-26.2
           path: release-artifacts/fabric-26.2
 
-      - name: Stage only the four official jars
+      - name: Download 26.3 artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: release-fabric-26.3
+          path: release-artifacts/fabric-26.3
+
+      - name: Stage only the five official jars
         env:
           VERSION: ${{ steps.version.outputs.VERSION }}
         run: |
@@ -194,7 +212,7 @@ jobs:
               names = zf.namelist()
               for nested in (
                   f"META-INF/jars/core-{version}.jar",
-                  "META-INF/jars/groovy-5.0.6.jar",
+                  "META-INF/jars/groovy-5.1.1.jar",
                   "META-INF/jars/Java-WebSocket-1.6.0.jar",
                   "META-INF/jars/gson-2.14.0.jar",
               ):
@@ -212,19 +230,21 @@ jobs:
           expect "debugbridge-1.21.11-${VERSION}.jar" "release-artifacts/fabric-1.21.11/debugbridge-1.21.11-${VERSION}.jar" "1.21.11"
           expect "debugbridge-26.1-${VERSION}.jar" "release-artifacts/fabric-26.1/debugbridge-26.1-${VERSION}.jar" "26.1"
           expect "debugbridge-26.2-${VERSION}.jar" "release-artifacts/fabric-26.2/debugbridge-26.2-${VERSION}.jar" "26.2"
+          expect "debugbridge-26.3-${VERSION}.jar" "release-artifacts/fabric-26.3/debugbridge-26.3-${VERSION}.jar" "26.3"
           extra=$(find release-artifacts -type f -name '*.jar' \
             ! -name "debugbridge-1.19-${VERSION}.jar" \
             ! -name "debugbridge-1.21.11-${VERSION}.jar" \
             ! -name "debugbridge-26.1-${VERSION}.jar" \
-            ! -name "debugbridge-26.2-${VERSION}.jar" -print)
+            ! -name "debugbridge-26.2-${VERSION}.jar" \
+            ! -name "debugbridge-26.3-${VERSION}.jar" -print)
           if [ -n "$extra" ]; then
             echo "::error::Unexpected extra jars would have been published:"
             echo "$extra"
             exit 1
           fi
           count=$(find release-upload -type f -name 'debugbridge-*-*.jar' | wc -l | tr -d ' ')
-          if [ "$count" != "4" ]; then
-            echo "::error::Expected exactly 4 staged jars, found $count"
+          if [ "$count" != "5" ]; then
+            echo "::error::Expected exactly 5 staged jars, found $count"
             find release-upload -type f -print
             exit 1
           fi
@@ -242,6 +262,7 @@ jobs:
             release-upload/debugbridge-1.21.11-${{ steps.version.outputs.VERSION }}.jar
             release-upload/debugbridge-26.1-${{ steps.version.outputs.VERSION }}.jar
             release-upload/debugbridge-26.2-${{ steps.version.outputs.VERSION }}.jar
+            release-upload/debugbridge-26.3-${{ steps.version.outputs.VERSION }}.jar
           body: |
             ## DebugBridge v${{ steps.version.outputs.VERSION }}
 
@@ -264,8 +285,11 @@ jobs:
             - `debugbridge-1.21.11-*.jar` — Minecraft 1.21.11 support
             - `debugbridge-26.1-*.jar` — exact Minecraft 26.1 support
             - `debugbridge-26.2-*.jar` — stable 26.2 line
+            - `debugbridge-26.3-*.jar` — stable 26.3 line
 
             ### New Minecraft lines
+            - Adds stable 26.3 support, including SDL/RenderPearl-compatible
+              screenshots, recording, session control, and item textures.
             - Adds a complete exact-26.1 bridge, including native entity,
               block, screenshot, recording, session-control, and GPU-backed
               item-texture providers.
@@ -309,3 +333,4 @@ jobs:
             - Minecraft 1.21.11 (Fabric Loader >= 0.16.0)
             - Minecraft 26.1 exact (Fabric Loader >= 0.19.2)
             - Minecraft 26.2 stable (Fabric Loader >= 0.19.2)
+            - Minecraft 26.3 stable (Fabric Loader >= 0.19.2)
