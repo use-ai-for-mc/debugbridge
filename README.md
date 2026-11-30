@@ -1,6 +1,8 @@
 # DebugBridge
 
-A Fabric client mod for Minecraft (1.19, 1.21.11, exact 26.1, and stable 26.2) that exposes game state over a local WebSocket server, plus a Vue web UI for visual inspection. Built for AI-assisted Minecraft development and debugging.
+A Fabric client mod for Minecraft (1.19, 1.21.11, exact 26.1, and stable 26.2/26.3) that exposes game state over a local WebSocket server, plus a Vue web UI for visual inspection. Built for AI-assisted Minecraft development and debugging.
+
+The current development branch additionally targets stable Minecraft 26.3 in `mod/fabric-26.3/`.
 
 ## What's New in 2.1.0
 
@@ -130,7 +132,7 @@ The web UI connects directly to the WebSocket server — no MCP layer required.
 
 The mod automatically downloads official Mojang mappings at startup and uses them to translate human-readable names (`net.minecraft.client.Minecraft`) to the obfuscated names used at runtime. In 1.21.11+, Mojang ships unobfuscated names and mapping is a no-op.
 
-The exact 26.1 and 26.2 stable builds target Mojang-named classes directly and skip mapping download/remap entirely.
+The exact 26.1 and stable 26.2/26.3 builds target Mojang-named classes directly and skip mapping download/remap entirely.
 
 ## Security Model
 
@@ -153,6 +155,7 @@ mod/
   fabric-1.21.11/— Fabric mod for Minecraft 1.21.11 (provider impls + mixins)
   fabric-26.1/   — Fabric mod for exact Minecraft 26.1 (provider impls + mixins)
   fabric-26.2-dev/— Fabric mod for Minecraft 26.2 stable
+  fabric-26.3/    — Fabric mod for Minecraft 26.3 stable
 web-ui/          — Vue 3 + Pinia + Tailwind inspection app
 ```
 
@@ -160,8 +163,8 @@ web-ui/          — Vue 3 + Pinia + Tailwind inspection app
 
 Grab the jar for your Minecraft version from the
 [GitHub releases](https://github.com/use-ai-for-mc/debugbridge/releases)
-(`debugbridge-1.19-*.jar`, `debugbridge-1.21.11-*.jar`, `debugbridge-26.1-*.jar`, or
-`debugbridge-26.2-*.jar`), drop it into your instance's `mods/` folder, and
+(`debugbridge-1.19-*.jar`, `debugbridge-1.21.11-*.jar`, `debugbridge-26.1-*.jar`,
+`debugbridge-26.2-*.jar`, or `debugbridge-26.3-*.jar`), drop it into your instance's `mods/` folder, and
 launch with Fabric Loader. Client-side only — nothing to install on a server.
 On first run the mod shows a developer warning in-game and stays inactive
 until you accept it; the same gate writes `developer_mode_accepted` into
@@ -196,8 +199,8 @@ the post-deploy command hints will use that port.
 ## Building
 
 Requires **JDK 21+** for the stable 1.x Fabric modules, **JDK 25** for
-`fabric-26.1` and stable `26.2` (module path `fabric-26.2-dev`, matching the runtime declared by the
-26.x version manifests), and **Node >=20.19** for the web UI.
+`fabric-26.1`, stable `26.2` (module path `fabric-26.2-dev`), and stable `26.3`, matching the runtime
+declared by the 26.x version manifests, and **Node >=20.19** for the web UI.
 
 ```bash
 # Fabric mods
@@ -212,6 +215,10 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home ./gradl
 # 26.2 stable bridge
 cd mod
 JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home ./gradlew :core:test :fabric-26.2-dev:jar
+
+# 26.3 stable bridge
+cd mod
+JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home ./gradlew :core:test :fabric-26.3:jar
 
 # Web UI
 cd web-ui

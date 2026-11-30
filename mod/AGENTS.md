@@ -12,7 +12,7 @@ This directory contains the Java/Fabric side of DebugBridge.
 Use the Gradle wrapper from this directory:
 
 ```powershell
-.\gradlew.bat :core:test :fabric-26.2-dev:jar --console=plain
+.\gradlew.bat :core:test :fabric-26.2-dev:jar :fabric-26.3:jar --console=plain
 ```
 
 For exact 26.1 packaging, use Java 25 and the dedicated module:

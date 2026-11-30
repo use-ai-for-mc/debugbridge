@@ -2,12 +2,12 @@
 
 ## What this is
 
-A Fabric client mod (Minecraft 1.19, 1.21.11, exact 26.1, and stable 26.2) that exposes a local WebSocket server for a Vue web UI and for MCP clients to introspect/control the running client. Used for dev-time debugging, not gameplay.
+A Fabric client mod (Minecraft 1.19, 1.21.11, exact 26.1, and stable 26.2/26.3) that exposes a local WebSocket server for a Vue web UI and for MCP clients to introspect/control the running client. Used for dev-time debugging, not gameplay.
 
 ## Repo layout
 
 - `mod/core/` — shared Java: WebSocket server (`BridgeServer`), Groovy runtime, mapping resolver, provider interfaces (`NearbyEntitiesProvider`, `ScreenshotProvider`, `ItemTextureProvider`, `GameStateProvider`).
-- `mod/fabric-1.19/`, `mod/fabric-1.21.11/`, `mod/fabric-26.1/`, and `mod/fabric-26.2-dev/` — version-specific Fabric mods. Each has its own provider impls + mixins.
+- `mod/fabric-1.19/`, `mod/fabric-1.21.11/`, `mod/fabric-26.1/`, `mod/fabric-26.2-dev/`, and `mod/fabric-26.3/` — version-specific Fabric mods. Each has its own provider impls + mixins.
 - `web-ui/` — Vue 3 + Pinia + Tailwind app.
 - `build-and-deploy.sh` (1.19) and `build-and-deploy-1.21.11.sh` — build the jar and copy into `~/Library/Application Support/ModrinthApp/profiles/ImagineFun/mods/`.
 - `build-and-deploy-26.1.sh` — builds exact `fabric-26.1` with Java 25 and installs to Prism Launcher. Defaults: `PRISM_INSTANCE_NAME=26.1`, `PRISM_INSTANCES_DIR=~/Library/Application Support/PrismLauncher/instances`, and `JAVA_HOME_26_1=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home`. It verifies the built/staged jar metadata for exact Minecraft `26.1` before replacing the target jar and prints guarded smoke commands with `--version 26.1` and `--game-dir-contains`.
@@ -20,7 +20,7 @@ A Fabric client mod (Minecraft 1.19, 1.21.11, exact 26.1, and stable 26.2) that 
 ## Build requirements
 
 - Stable 1.x Fabric modules need **JDK 21**. Build scripts already set `JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home`.
-- Exact `fabric-26.1` and the stable `26.2` line (in `fabric-26.2-dev`) need **JDK 25**. For 26.1 Prism install, prefer `./build-and-deploy-26.1.sh`.
+- Exact `fabric-26.1`, stable `26.2` (in `fabric-26.2-dev`), and stable `26.3` need **JDK 25**. For 26.1 Prism install, prefer `./build-and-deploy-26.1.sh`.
 - Node for `web-ui` needs **≥20.19** (Vite requirement). The default `node` on PATH is 18; use `/Users/cusgadmin/.nvm/versions/node/v20.19.4/bin/npm` or `nvm use 20`.
 - Start web UI: `cd web-ui && /Users/cusgadmin/.nvm/versions/node/v20.19.4/bin/npm run dev` → <http://localhost:5173>.
 - Smoke scripts (`tools/smoke-test.mjs`, `tools/record-video-smoke.mjs`) need **Node 22+** for built-in `WebSocket`. `build-and-deploy-26.1.sh` detects an installed Node 22+ binary for the post-deploy commands; override with `SMOKE_NODE=/path/to/node` if needed.
@@ -48,7 +48,7 @@ Each version module has a mixin package + `debugbridge.mixins.json` listing the 
 
 - `MinecraftClientMixin` — taps the end of `Minecraft.tick()` for our `onClientTick` callback.
 - `EntityGlowMixin` — forces `Entity.isCurrentlyGlowing()` to return `true` for IDs in `ClientEntityGlowManager`, so the web UI can outline selected entities without server authority.
-- `BlockGlowGizmoMixin` (26.1 and stable 26.2) — emits DebugBridge-owned block highlight gizmos during level extraction, after vanilla GameTest gizmos. Do not route 26.x block glow through `gameTestBlockHighlightRenderer.clear()` / `highlightPos(...)`; that clobbers unrelated vanilla GameTest markers.
+- `BlockGlowGizmoMixin` (26.1 and stable 26.2/26.3) — emits DebugBridge-owned block highlight gizmos during level extraction, after vanilla GameTest gizmos. Do not route 26.x block glow through `gameTestBlockHighlightRenderer.clear()` / `highlightPos(...)`; that clobbers unrelated vanilla GameTest markers.
 
 ## Native entity/texture endpoints
 

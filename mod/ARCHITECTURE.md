@@ -23,10 +23,10 @@ Disallowed production edges:
 
 ## Verification
 
-Primary 26.2 command:
+Primary 26.2 and 26.3 command:
 
 ```powershell
-.\gradlew.bat :core:test :fabric-26.2-dev:jar --console=plain
+.\gradlew.bat :core:test :fabric-26.2-dev:jar :fabric-26.3:jar --console=plain
 ```
 
 Live Minecraft verification starts with `docs/live-smoke.md`.
