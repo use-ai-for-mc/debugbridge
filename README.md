@@ -1,22 +1,18 @@
 # DebugBridge
 
-A Fabric client mod for Minecraft (1.19, 1.21.11, exact 26.1, and stable 26.2/26.3) that exposes game state over a local WebSocket server, plus a Vue web UI for visual inspection. Built for AI-assisted Minecraft development and debugging.
+A Fabric client mod for Minecraft (`1.19.x`, `1.21.11`, exact `26.1`, stable `26.2`, and stable `26.3`) that exposes game state over a local WebSocket server, plus a bundled Vue web UI and optional user-initiated remote pairing for cloud/AI workspaces. Built for AI-assisted Minecraft development and debugging.
 
-The current development branch additionally targets stable Minecraft 26.3 in `mod/fabric-26.3/`.
+## What's New in 2.2.0
 
-## What's New in 2.1.0
+v2.2.0 ships the same stable feature line across all five maintained Minecraft targets: `1.19.x`, `1.21.11`, exact `26.1`, stable `26.2`, and stable `26.3`.
 
-v2.1.0 ships the same stable feature line for every maintained target: Minecraft `1.19.x`, `1.21.11`, exact `26.1`, and stable `26.2`. The former 26.2 development module is now the stable 26.2 line; the source directory is still `mod/fabric-26.2-dev/`.
+Highlights relative to 2.1.0:
 
-Relative to 2.0.0 this release also hardens the existing bridge:
+- **User-initiated remote bridge pairing & `/debugbridge` commands** — pair a running local client to an authorized remote workspace over an outbound WebSocket tunnel (`RemoteBridgeClient`) without opening inbound ports or port-forwarding. Manage connections in-game with `/debugbridge pair <endpoint> <code>`, `/debugbridge status`, and `/debugbridge disconnect [endpoint|all]` (with full Brigadier syntax highlighting and Tab completion), or from the bundled Web UI header. Keeps the in-game viewport clean with no persistent HUD overlay banner while connected.
+- **Richer `screenInspect` widget & container geometry** — reports interactive screen widgets (`type`, `x`, `y`, `width`, `height`, `message`, `active`, `visible`, `focused`), GUI-scaled cursor coordinates (`guiScale`, `mouseX`, `mouseY`), and `AbstractContainerScreen` bounds (`leftPos`, `topPos`, `imageWidth`, `imageHeight`, `hoveredSlot`) plus per-slot screen coordinates (`x`, `y`, `containerSlot`, `active`) across all five supported versions.
+- **Groovy scripting ergonomics** — expands `GroovyJavaObject` and `JavaHelpers` member lookup for inspecting non-public fields and methods during live UI and client debugging.
 
-- `record_video` defaults to temporary storage with a 24-hour TTL and automatic cleanup (`storage: "persistent"` keeps files under the game directory)
-- `runCommand` keeps the same opt-in wire contract, but now uses a native per-version provider instead of a Groovy round-trip
-- Config values are range-validated, object refs are bounded, script execution reuses its worker, and recording / disconnect / texture / entity-refresh races are handled more defensively
-- Exact 26.1 can render item textures on the title screen (`getItemTextureById` no longer fails with `Components not bound yet`)
-- Web UI inventory slots, entity colors, and store refresh behavior are more reliable
-
-The Groovy 5 scripting model and endpoint set remain compatible with v2.0.0. Grab the matching jar from the [v2.1.0 release](https://github.com/use-ai-for-mc/debugbridge/releases/tag/v2.1.0).
+The Groovy 5 scripting model and wire contract remain backwards-compatible with v2.0.0 and v2.1.0. Grab the matching jar from the [v2.2.0 release](https://github.com/use-ai-for-mc/debugbridge/releases/tag/v2.2.0).
 
 ## What It Does
 
@@ -34,7 +30,7 @@ Purpose-built Java endpoints that return structured JSON in a single round-trip 
 | `lookedAtEntity` | The entity the player is aiming at (raycast) |
 | `nearbyBlocks` | Block-entities within range: signs, chests, banners, beacons, furnaces, etc. |
 | `blockDetails` | Block-entity contents: sign lines, chest inventory, skull profile, beacon level |
-| `screenInspect` | Current open screen/gui: type, title, container slots with item stacks (with optional `includeIcons`) |
+| `screenInspect` | Current open screen/GUI: type, title, `guiScale`, cursor (`mouseX`/`mouseY`), interactive `widgets`, and container bounds (`leftPos`, `topPos`, `imageWidth`, `imageHeight`, `hoveredSlot`) + slot coordinates/items (with optional `includeIcons`) |
 | `chatHistory` | Recent client-side chat messages (with optional `includeJson` for styled components) |
 | `screenshot` | Capture the framebuffer as JPEG |
 | `record_video` | Capture N framebuffer frames as a temp-by-default JPEG grid or per-frame files |
@@ -44,6 +40,15 @@ Purpose-built Java endpoints that return structured JSON in a single round-trip 
 | `status` | Server health and connection info |
 
 Two endpoint families are **gated off by default** in `config/debugbridge.json`: `runCommand` (`run_command_enabled`) sends commands as the player through a native per-version provider, and the session-control trio `disconnect` / `joinServer` / `quit` (`session_control_enabled`) lets an automation loop leave a world, join a server, or shut the client down. `joinServer` pre-accepts the server resource pack and defers the connect until the client has settled (no loading overlay — joining during the startup resource reload would silently drop the server pack), acking only once the connect attempt has actually started; it's safe to fire the moment the bridge port answers after a launch.
+
+### Remote pairing & `/debugbridge` commands
+
+When working with a remote AI workspace, you can optionally pair your local client over an outbound WebSocket tunnel (no inbound port-forwarding needed) either from the bundled Web UI header or via client-side `/debugbridge` commands in chat:
+
+- `/debugbridge pair <endpoint> <code>` (or `/debugbridge connect <endpoint> <code>`) — pair and connect to a remote bridge endpoint using a one-time pairing code
+- `/debugbridge status` — print active remote tunnel status in local chat
+- `/debugbridge disconnect [endpoint|all]` — disconnect a specific remote endpoint or all paired remotes
+- `/debugbridge help` — show command usage summary
 
 ### Groovy execution (`execute` endpoint)
 
@@ -141,7 +146,7 @@ The exact 26.1 and stable 26.2/26.3 builds target Mojang-named classes directly 
 This is a **development and debugging tool**, not a remote administration system. Anyone with localhost access already has full control over the Minecraft process, so the bridge does not introduce new attack surface.
 
 - **Client-side only** — runs entirely on the client, cannot affect servers or other players
-- **No outbound connections** — only startup mapping downloads from Mojang's official APIs
+- **No unsolicited outbound connections** — by default only legacy 1.19 downloads official Mojang mappings at startup; remote bridge tunnels are strictly opt-in and only connect to endpoints explicitly paired by the user via `/debugbridge pair` or the local Web UI
 - **Gated features** — `runCommand` and session control are disabled by default (opt-in via config)
 - **Developer warning** — first-launch screen informs the user the mod is active; nothing serves until accepted
 - **Web UI server** — same loopback-only posture; serves only the static assets bundled in the jar (GET-only, no directory listing, path-traversal rejected)
@@ -321,8 +326,8 @@ sanitized subdirectory name, not an arbitrary filesystem path.
 
 ## Dependencies Bundled in JAR
 
-- **Apache Groovy 5.0.6** — JVM scripting runtime (Apache-2.0)
-- **Java-WebSocket 1.6.0** — WebSocket server (MIT)
+- **Apache Groovy 5.1.1** — JVM scripting runtime (Apache-2.0)
+- **Java-WebSocket 1.6.0** — WebSocket server & remote tunnel client (MIT)
 - **Gson 2.14.0** — JSON parsing (Apache 2.0)
 
 ## License
