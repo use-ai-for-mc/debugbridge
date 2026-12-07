@@ -1,5 +1,11 @@
 package com.debugbridge.core.webui;
 
+import com.debugbridge.core.remote.RemoteBridgeClient;
+import com.debugbridge.core.remote.RemoteBridgeRegistry;
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -40,12 +46,16 @@ public final class WebUiServer {
             "ico", "image/x-icon",
             "woff2", "font/woff2");
 
+    private static final Gson GSON = new Gson();
+
     private final HttpServer http;
     private final String resourceRoot;
+    private final RemoteBridgeRegistry remoteRegistry;
 
-    private WebUiServer(HttpServer http, String resourceRoot) {
+    private WebUiServer(HttpServer http, String resourceRoot, RemoteBridgeRegistry remoteRegistry) {
         this.http = http;
         this.resourceRoot = resourceRoot;
+        this.remoteRegistry = remoteRegistry;
     }
 
     /** True when the web UI assets were bundled into this build. */
@@ -59,17 +69,26 @@ public final class WebUiServer {
      * the web UI is a convenience, never a reason to fail mod startup.
      */
     public static WebUiServer start(int port) {
-        return start(port, DEFAULT_RESOURCE_ROOT);
+        return start(port, DEFAULT_RESOURCE_ROOT, null);
+    }
+
+    public static WebUiServer start(int port, RemoteBridgeRegistry remoteRegistry) {
+        return start(port, DEFAULT_RESOURCE_ROOT, remoteRegistry);
     }
 
     static WebUiServer start(int port, String resourceRoot) {
+        return start(port, resourceRoot, null);
+    }
+
+    static WebUiServer start(int port, String resourceRoot, RemoteBridgeRegistry remoteRegistry) {
         if (WebUiServer.class.getResource(resourceRoot + "/index.html") == null) {
             LOG.info("[DebugBridge] Web UI assets not bundled in this build; UI server not started");
             return null;
         }
         try {
             HttpServer http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
-            WebUiServer server = new WebUiServer(http, resourceRoot);
+            WebUiServer server = new WebUiServer(http, resourceRoot, remoteRegistry);
+            http.createContext("/api/remote/", server::handleRemoteApi);
             http.createContext("/", server::handle);
             http.setExecutor(Executors.newFixedThreadPool(2, r -> {
                 Thread t = new Thread(r, "debugbridge-webui");
@@ -90,6 +109,110 @@ public final class WebUiServer {
 
     public void stop() {
         http.stop(0);
+    }
+
+    private static boolean isLoopbackOriginAllowed(HttpExchange exchange) {
+        String origin = exchange.getRequestHeaders().getFirst("Origin");
+        if (origin != null && !origin.isBlank()) {
+            String low = origin.toLowerCase(Locale.ROOT);
+            if (!low.startsWith("http://localhost:") && !low.startsWith("http://127.0.0.1:")) {
+                return false;
+            }
+        }
+        String host = exchange.getRequestHeaders().getFirst("Host");
+        if (host != null && !host.isBlank()) {
+            String lowHost = host.toLowerCase(Locale.ROOT);
+            if (!lowHost.startsWith("localhost:")
+                    && !lowHost.startsWith("127.0.0.1:")
+                    && !lowHost.equals("localhost")
+                    && !lowHost.equals("127.0.0.1")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void handleRemoteApi(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            if (!isLoopbackOriginAllowed(exchange)) {
+                respondJson(exchange, 403, "{\"error\":\"Forbidden origin\"}");
+                return;
+            }
+            if (remoteRegistry == null) {
+                respondJson(exchange, 503, "{\"error\":\"Remote bridge unavailable\"}");
+                return;
+            }
+            String path = exchange.getRequestURI().getPath();
+            String method = exchange.getRequestMethod();
+            if ("/api/remote/status".equals(path) && "GET".equals(method)) {
+                JsonArray sessions = new JsonArray();
+                for (RemoteBridgeClient.StatusSnapshot st : remoteRegistry.listStatuses()) {
+                    JsonObject item = new JsonObject();
+                    item.addProperty("state", st.state().name().toLowerCase(Locale.ROOT));
+                    item.addProperty("baseUrl", st.baseUrl());
+                    item.addProperty("endpointHost", st.endpointHost());
+                    if (st.wsUrl() != null) item.addProperty("wsUrl", st.wsUrl());
+                    if (st.accountLabel() != null) item.addProperty("accountLabel", st.accountLabel());
+                    item.addProperty("connectedSinceMs", st.connectedSinceMs());
+                    item.addProperty("lastActivityAtMs", st.lastActivityAtMs());
+                    if (st.lastError() != null) item.addProperty("lastError", st.lastError());
+                    sessions.add(item);
+                }
+                JsonObject obj = new JsonObject();
+                obj.add("sessions", sessions);
+                respondJson(exchange, 200, GSON.toJson(obj));
+                return;
+            }
+            if ("/api/remote/pair".equals(path) && "POST".equals(method)) {
+                String bodyStr = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                JsonObject payload = bodyStr.isBlank()
+                        ? new JsonObject()
+                        : JsonParser.parseString(bodyStr).getAsJsonObject();
+                String endpoint =
+                        payload.has("endpoint") && payload.get("endpoint").isJsonPrimitive()
+                                ? payload.get("endpoint").getAsString()
+                                : "";
+                String code = payload.has("code") && payload.get("code").isJsonPrimitive()
+                        ? payload.get("code").getAsString()
+                        : "";
+                try {
+                    RemoteBridgeClient.PairResult res = remoteRegistry
+                            .pairAndConnect(endpoint, code)
+                            .get(12, java.util.concurrent.TimeUnit.SECONDS);
+                    JsonObject obj = new JsonObject();
+                    obj.addProperty("ok", res.ok());
+                    if (res.baseUrl() != null) obj.addProperty("baseUrl", res.baseUrl());
+                    if (res.accountLabel() != null) obj.addProperty("accountLabel", res.accountLabel());
+                    if (res.wsUrl() != null) obj.addProperty("wsUrl", res.wsUrl());
+                    if (res.error() != null) obj.addProperty("error", res.error());
+                    respondJson(exchange, res.ok() ? 200 : 400, GSON.toJson(obj));
+                } catch (Exception e) {
+                    JsonObject err = new JsonObject();
+                    err.addProperty("ok", false);
+                    err.addProperty("error", e.getMessage() != null ? e.getMessage() : "Pairing timed out");
+                    respondJson(exchange, 500, GSON.toJson(err));
+                }
+                return;
+            }
+            if ("/api/remote/disconnect".equals(path) && "POST".equals(method)) {
+                String bodyStr = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                JsonObject payload = bodyStr.isBlank()
+                        ? new JsonObject()
+                        : JsonParser.parseString(bodyStr).getAsJsonObject();
+                String endpoint =
+                        payload.has("endpoint") && payload.get("endpoint").isJsonPrimitive()
+                                ? payload.get("endpoint").getAsString()
+                                : null;
+                int count = remoteRegistry.disconnect(endpoint);
+                respondJson(exchange, 200, "{\"ok\":true,\"disconnected\":" + count + "}");
+                return;
+            }
+            respondJson(exchange, 404, "{\"error\":\"Not found\"}");
+        }
+    }
+
+    private static void respondJson(HttpExchange exchange, int status, String json) throws IOException {
+        respond(exchange, status, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
     }
 
     private void handle(HttpExchange exchange) throws IOException {

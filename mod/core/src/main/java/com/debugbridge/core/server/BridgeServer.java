@@ -391,14 +391,20 @@ public class BridgeServer extends WebSocketServer {
         LOG.info("[DebugBridge] Server started on port " + getPort());
     }
 
+    public BridgeResponse dispatchRequest(BridgeRequest req) {
+        return handleRequest(req);
+    }
+
     private BridgeResponse handleRequest(BridgeRequest req) {
         try {
             return switch (req.type) {
+                case "ping" -> handlePing(req);
                 case "execute" -> handleExecute(req);
                 case "search" -> handleSearch(req);
                 case "snapshot" -> handleSnapshot(req);
                 case "screenshot" -> handleScreenshot(req);
                 case "record_video" -> handleRecordVideo(req);
+                case "clientLogs" -> handleClientLogs(req);
                 case "runCommand" ->
                     runCommandEnabled
                             ? handleRunCommand(req)
@@ -639,6 +645,7 @@ public class BridgeServer extends WebSocketServer {
         int downscale = 2;
         float quality = 0.75f;
         long timeoutMs = 5000;
+        boolean inlineBase64 = false;
         if (req.payload != null) {
             if (req.payload.has("downscale")) {
                 downscale = Math.max(1, req.payload.get("downscale").getAsInt());
@@ -649,14 +656,33 @@ public class BridgeServer extends WebSocketServer {
             if (req.payload.has("timeoutMs")) {
                 timeoutMs = Math.max(100, req.payload.get("timeoutMs").getAsLong());
             }
+            if (req.payload.has("inlineBase64")
+                    && req.payload.get("inlineBase64").isJsonPrimitive()) {
+                inlineBase64 = req.payload.get("inlineBase64").getAsBoolean();
+            }
         }
         try {
             ScreenshotProvider.Capture cap = screenshotProvider.capture(downscale, quality, timeoutMs);
             JsonObject result = new JsonObject();
-            result.addProperty("path", cap.path);
+            if (inlineBase64) {
+                Path capturedPath = Path.of(cap.path);
+                try {
+                    byte[] bytes = Files.readAllBytes(capturedPath);
+                    result.addProperty(
+                            "base64Jpeg", java.util.Base64.getEncoder().encodeToString(bytes));
+                    result.addProperty("sizeBytes", bytes.length);
+                } finally {
+                    try {
+                        Files.deleteIfExists(capturedPath);
+                    } catch (Exception ignore) {
+                    }
+                }
+            } else {
+                result.addProperty("path", cap.path);
+                result.addProperty("sizeBytes", cap.sizeBytes);
+            }
             result.addProperty("width", cap.width);
             result.addProperty("height", cap.height);
-            result.addProperty("sizeBytes", cap.sizeBytes);
             result.addProperty("mimeType", "image/jpeg");
             return successJson(req.id, result);
         } catch (Exception e) {
@@ -674,9 +700,18 @@ public class BridgeServer extends WebSocketServer {
         } catch (IllegalArgumentException e) {
             return BridgeResponse.error(req.id, "INVALID_INPUT: " + e.getMessage());
         }
+        boolean inlineBase64 = req.payload != null
+                && req.payload.has("inlineBase64")
+                && req.payload.get("inlineBase64").isJsonPrimitive()
+                && req.payload.get("inlineBase64").getAsBoolean();
         try {
             RecordingResult result = recordingProvider.record(validated);
-            return successJson(req.id, recordingResultToJson(result));
+            JsonObject json = recordingResultToJson(result);
+            if (inlineBase64 && result instanceof RecordingResult.Grid g) {
+                byte[] bytes = Files.readAllBytes(Path.of(g.path));
+                json.addProperty("base64Jpeg", java.util.Base64.getEncoder().encodeToString(bytes));
+            }
+            return successJson(req.id, json);
         } catch (RecordingException e) {
             return BridgeResponse.error(req.id, e.getMessage());
         } catch (InterruptedException e) {
@@ -1127,6 +1162,11 @@ public class BridgeServer extends WebSocketServer {
                     slot.container = unresolveOrNull(slot.container);
                 }
             }
+            if (dto.widgets != null) {
+                for (com.debugbridge.core.protocol.dto.ScreenWidgetDto w : dto.widgets) {
+                    w.type = unresolveOrNull(w.type);
+                }
+            }
 
             if (includeIcons && dto.slots != null) {
                 java.util.Set<String> uniqueIds = new java.util.LinkedHashSet<>();
@@ -1165,6 +1205,89 @@ public class BridgeServer extends WebSocketServer {
         result.addProperty("z", z);
         result.addProperty("glow", glow);
         return successJson(req.id, result);
+    }
+
+    private BridgeResponse handlePing(BridgeRequest req) {
+        JsonObject pong = new JsonObject();
+        pong.addProperty("pong", true);
+        pong.addProperty("ts", System.currentTimeMillis());
+        return successJson(req.id, pong);
+    }
+
+    private static final int MAX_LOG_LINES = 400;
+    private static final int MAX_LOG_TAIL_BYTES = 96 * 1024;
+    private static final Pattern LOG_REDACT_TOKEN = Pattern.compile(
+            "(--accessToken\\s+\\S+|Session ID is\\s+\\S+|Bearer\\s+[A-Za-z0-9._\\-~+/=]+)", Pattern.CASE_INSENSITIVE);
+
+    private BridgeResponse handleClientLogs(BridgeRequest req) {
+        Path dir = this.gameDir;
+        if (dir == null) {
+            return BridgeResponse.error(req.id, "clientLogs: game directory is not configured");
+        }
+        Path latest = dir.resolve("logs").resolve("latest.log");
+        if (!Files.isRegularFile(latest)) {
+            JsonObject empty = new JsonObject();
+            empty.add("lines", new JsonArray());
+            empty.addProperty("count", 0);
+            empty.addProperty("exists", false);
+            return successJson(req.id, empty);
+        }
+        int requestedLines = 100;
+        String filter = null;
+        boolean excludeChat = true;
+        if (req.payload != null) {
+            if (req.payload.has("lines") && req.payload.get("lines").isJsonPrimitive()) {
+                requestedLines = Math.max(
+                        1, Math.min(MAX_LOG_LINES, req.payload.get("lines").getAsInt()));
+            }
+            if (req.payload.has("filter") && req.payload.get("filter").isJsonPrimitive()) {
+                String f = req.payload.get("filter").getAsString().trim();
+                if (!f.isEmpty()) {
+                    filter = f.toLowerCase(java.util.Locale.ROOT);
+                }
+            }
+            if (req.payload.has("excludeChat") && req.payload.get("excludeChat").isJsonPrimitive()) {
+                excludeChat = req.payload.get("excludeChat").getAsBoolean();
+            }
+        }
+        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(latest.toFile(), "r")) {
+            long fileLen = raf.length();
+            long readLen = Math.min(fileLen, MAX_LOG_TAIL_BYTES);
+            long startOffset = fileLen - readLen;
+            raf.seek(startOffset);
+            byte[] buf = new byte[(int) readLen];
+            raf.readFully(buf);
+            String chunk = new String(buf, java.nio.charset.StandardCharsets.UTF_8);
+            String[] rawLines = chunk.split("\\r?\\n");
+            int startIdx = startOffset > 0 && rawLines.length > 1 ? 1 : 0;
+
+            java.util.ArrayList<String> matched = new java.util.ArrayList<>();
+            for (int i = startIdx; i < rawLines.length; i++) {
+                String line = rawLines[i];
+                if (line.isEmpty()) continue;
+                if (excludeChat && line.contains("[CHAT]")) continue;
+                String redacted = LOG_REDACT_TOKEN.matcher(line).replaceAll("[REDACTED]");
+                if (filter != null
+                        && !redacted.toLowerCase(java.util.Locale.ROOT).contains(filter)) {
+                    continue;
+                }
+                matched.add(redacted);
+            }
+            int from = Math.max(0, matched.size() - requestedLines);
+            List<String> tail = matched.subList(from, matched.size());
+            JsonArray arr = new JsonArray();
+            for (String l : tail) {
+                arr.add(l);
+            }
+            JsonObject out = new JsonObject();
+            out.add("lines", arr);
+            out.addProperty("count", tail.size());
+            out.addProperty("exists", true);
+            out.addProperty("truncated", startOffset > 0 || from > 0);
+            return successJson(req.id, out);
+        } catch (Exception e) {
+            return BridgeResponse.error(req.id, "clientLogs failed: " + ErrorFormatter.format(e));
+        }
     }
 
     private BridgeResponse handleClearBlockGlow(BridgeRequest req) {

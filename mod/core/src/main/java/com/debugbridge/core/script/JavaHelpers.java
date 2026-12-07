@@ -56,6 +56,11 @@ public class JavaHelpers {
 
     // ==================== mapping-aware class access ====================
 
+    /** {@code java.unwrap(x)} -> underlying raw Java object when passing to unwrapped Java APIs. */
+    public Object unwrap(Object x) {
+        return bridge.unwrap(x);
+    }
+
     /** {@code java.type(name)} / {@code java.importClass(name)} -> class handle for statics + construction. */
     public GroovyJavaClass type(String mojangName) {
         try {
@@ -64,6 +69,41 @@ public class JavaHelpers {
             throw new IllegalArgumentException("Class not found: " + mojangName + " (resolved to: "
                     + resolver().resolveClass(mojangName) + ")");
         }
+    }
+
+    /**
+     * Overload accepting a wrapped instance or {@link Class}, with a self-correcting error
+     * when callers accidentally write {@code java.type(v.getClass())} on a wrapped object.
+     */
+    public GroovyJavaClass type(Object targetOrClass) {
+        if (targetOrClass == null) {
+            throw new IllegalArgumentException("java.type: argument must not be null");
+        }
+        if (targetOrClass instanceof GroovyJavaClass g) {
+            return g;
+        }
+        if (targetOrClass instanceof GroovyJavaObject w) {
+            return new GroovyJavaClass(w.getDeclaredType(), w.getMojangType(), bridge);
+        }
+        if (targetOrClass instanceof groovy.lang.GString gs) {
+            return type(gs.toString());
+        }
+        if (targetOrClass == GroovyJavaObject.class || targetOrClass == GroovyJavaClass.class) {
+            throw new IllegalArgumentException(
+                    "Received "
+                            + ((Class<?>) targetOrClass).getSimpleName()
+                            + ".class (caused by calling .getClass() on a DebugBridge wrapper). "
+                            + "Pass the object directly to java.typeName(obj), java.type(obj), or java.describe(obj) instead of obj.getClass().");
+        }
+        if (targetOrClass instanceof Class<?> cls) {
+            String runtimeName = cls.getName();
+            String mojangName = resolver().unresolveClass(runtimeName);
+            if (!SecurityPolicy.isAllowed(mojangName) || !SecurityPolicy.isAllowed(runtimeName)) {
+                throw new SecurityException("Access to " + mojangName + " is blocked by security policy");
+            }
+            return new GroovyJavaClass(cls, mojangName, bridge);
+        }
+        return type(targetOrClass.getClass());
     }
 
     public GroovyJavaClass importClass(String mojangName) {

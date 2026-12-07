@@ -16,6 +16,8 @@ import com.debugbridge.core.mapping.PassthroughResolver;
 import com.debugbridge.core.mapping.ProGuardParser;
 import com.debugbridge.core.recording.FrameCapturer;
 import com.debugbridge.core.recording.RecordingProvider;
+import com.debugbridge.core.remote.RemoteBridgeClient;
+import com.debugbridge.core.remote.RemoteBridgeRegistry;
 import com.debugbridge.core.screen.ScreenInspectProvider;
 import com.debugbridge.core.screenshot.ScreenshotProvider;
 import com.debugbridge.core.script.ThreadDispatcher;
@@ -67,9 +69,14 @@ public abstract class AbstractDebugBridgeMod {
 
     protected final AtomicBoolean warningShown = new AtomicBoolean(false);
     protected final AtomicBoolean serverStarted = new AtomicBoolean(false);
+    protected final java.util.concurrent.ConcurrentLinkedQueue<String> pendingInfoMessages =
+            new java.util.concurrent.ConcurrentLinkedQueue<>();
+    protected final java.util.concurrent.ConcurrentLinkedQueue<String> pendingErrorMessages =
+            new java.util.concurrent.ConcurrentLinkedQueue<>();
     protected BridgeConfig config;
     protected BridgeServer server;
     protected WebUiServer webUiServer;
+    protected volatile RemoteBridgeRegistry remoteRegistry;
     protected boolean needsWarning = false;
     protected String startupError = null;
     protected String startupInfo = null;
@@ -103,6 +110,22 @@ public abstract class AbstractDebugBridgeMod {
         }
         if (startupInfo != null && displayPlayerInfo(startupInfo)) {
             startupInfo = null;
+        }
+        while (!pendingErrorMessages.isEmpty()) {
+            String msg = pendingErrorMessages.peek();
+            if (msg == null || displayPlayerError(msg)) {
+                pendingErrorMessages.poll();
+            } else {
+                break;
+            }
+        }
+        while (!pendingInfoMessages.isEmpty()) {
+            String msg = pendingInfoMessages.peek();
+            if (msg == null || displayPlayerInfo(msg)) {
+                pendingInfoMessages.poll();
+            } else {
+                break;
+            }
         }
 
         onPostTick();
@@ -202,10 +225,151 @@ public abstract class AbstractDebugBridgeMod {
             LOG.info("[DebugBridge] Web UI disabled by config (web_ui_enabled=false)");
             return;
         }
-        webUiServer = WebUiServer.start(bridgePort + WEB_UI_PORT_OFFSET);
+        webUiServer = WebUiServer.start(bridgePort + WEB_UI_PORT_OFFSET, getOrCreateRemoteRegistry());
         if (webUiServer != null) {
             server.setWebUiPort(webUiServer.getPort());
             LOG.info("[DebugBridge] Web UI at http://localhost:" + webUiServer.getPort());
+        }
+    }
+
+    public synchronized RemoteBridgeRegistry getOrCreateRemoteRegistry() {
+        RemoteBridgeRegistry reg = remoteRegistry;
+        if (reg == null) {
+            reg = new RemoteBridgeRegistry(() -> server, mcVersion(), (isErr, msg) -> {
+                if (isErr) {
+                    pendingErrorMessages.add(msg);
+                } else {
+                    pendingInfoMessages.add(msg);
+                }
+            });
+            remoteRegistry = reg;
+        }
+        return reg;
+    }
+
+    /**
+     * Initiates outbound remote pairing with an explicit external debugger endpoint.
+     */
+    public CompletableFuture<RemoteBridgeClient.PairResult> pairRemote(String endpoint, String code) {
+        if (config == null) {
+            config = BridgeConfig.load(configDir());
+        }
+        if (!serverStarted.get()) {
+            config.developerModeAccepted = true;
+            config.save();
+            needsWarning = false;
+            startServer();
+        }
+        return getOrCreateRemoteRegistry().pairAndConnect(endpoint, code);
+    }
+
+    public int disconnectRemote(String endpointFilter) {
+        RemoteBridgeRegistry reg = remoteRegistry;
+        return reg != null ? reg.disconnect(endpointFilter) : 0;
+    }
+
+    public java.util.List<RemoteBridgeClient.StatusSnapshot> listRemoteStatuses() {
+        RemoteBridgeRegistry reg = remoteRegistry;
+        return reg != null ? reg.listStatuses() : java.util.List.of();
+    }
+
+    public static boolean isDebugBridgeSlashCommand(String rawCommand) {
+        if (rawCommand == null) return false;
+        String lower = rawCommand.trim().toLowerCase(java.util.Locale.ROOT);
+        return lower.equals("debugbridge") || lower.startsWith("debugbridge ");
+    }
+
+    public static String sanitizeRecentChatEntry(String rawSlashMessage) {
+        if (rawSlashMessage == null) return "";
+        String trimmed = rawSlashMessage.trim();
+        String lower = trimmed.toLowerCase(java.util.Locale.ROOT);
+        if (lower.startsWith("/debugbridge pair ") || lower.startsWith("/debugbridge connect ")) {
+            return "/debugbridge status";
+        }
+        return trimmed;
+    }
+
+    /**
+     * Handles client-only {@code /debugbridge ...} commands across all Minecraft versions
+     * so pairing codes are never sent over the network to any game server.
+     *
+     * @param rawCommand command string without leading {@code /}
+     * @return {@code true} if the command matched {@code debugbridge} and was consumed locally
+     */
+    public boolean handleSlashCommand(String rawCommand) {
+        if (!isDebugBridgeSlashCommand(rawCommand)) {
+            return false;
+        }
+        String rest = rawCommand.trim().substring("debugbridge".length()).trim();
+        if (rest.isEmpty() || rest.equalsIgnoreCase("help")) {
+            enqueueOrDisplayInfo(
+                    "Commands: /debugbridge pair <endpoint> <code> | /debugbridge status | /debugbridge disconnect [endpoint|all]");
+            return true;
+        }
+
+        String[] parts = rest.split("\\s+");
+        String sub = parts[0].toLowerCase(java.util.Locale.ROOT);
+        switch (sub) {
+            case "pair", "connect" -> {
+                if (parts.length < 3) {
+                    enqueueOrDisplayError(
+                            "Usage: /debugbridge pair <endpoint> <code> (e.g. /debugbridge pair debugger.example.com ABCD-1234)");
+                    return true;
+                }
+                String endpoint = parts[1];
+                String code = parts[2];
+                enqueueOrDisplayInfo("Pairing ephemeral session with " + endpoint + "...");
+                pairRemote(endpoint, code);
+                return true;
+            }
+            case "disconnect", "stop", "unpair" -> {
+                String filter = parts.length >= 2 ? parts[1] : null;
+                int count = disconnectRemote(filter);
+                if (count == 0) {
+                    enqueueOrDisplayInfo(
+                            filter == null
+                                    ? "No active remote debugger sessions."
+                                    : "No active remote debugger matching '" + filter + "'.");
+                }
+                return true;
+            }
+            case "status" -> {
+                java.util.List<RemoteBridgeClient.StatusSnapshot> list = listRemoteStatuses();
+                if (list.isEmpty()) {
+                    enqueueOrDisplayInfo("Remote debuggers: none connected.");
+                    return true;
+                }
+                StringBuilder sb = new StringBuilder("Remote debuggers (" + list.size() + "): ");
+                for (int i = 0; i < list.size(); i++) {
+                    if (i > 0) sb.append(" | ");
+                    RemoteBridgeClient.StatusSnapshot st = list.get(i);
+                    sb.append(st.endpointHost())
+                            .append(": ")
+                            .append(st.state().name().toLowerCase(java.util.Locale.ROOT));
+                    if (st.accountLabel() != null && !st.accountLabel().isBlank()) {
+                        sb.append(" (").append(st.accountLabel()).append(")");
+                    }
+                }
+                enqueueOrDisplayInfo(sb.toString());
+                return true;
+            }
+            default -> {
+                enqueueOrDisplayError("Unknown subcommand '" + sub
+                        + "'. Use: pair <endpoint> <code> | status | disconnect [endpoint|all]");
+                return true;
+            }
+        }
+    }
+
+    private void enqueueOrDisplayInfo(String msg) {
+        if (!displayPlayerInfo(msg)) {
+            pendingInfoMessages.add(msg);
+        }
+    }
+
+    private void enqueueOrDisplayError(String msg) {
+        if (!displayPlayerError(msg)) {
+            pendingErrorMessages.add(msg);
         }
     }
 
@@ -450,6 +614,15 @@ public abstract class AbstractDebugBridgeMod {
      * a stricter timeout than 1.21.x.
      */
     protected final void handleClose() {
+        RemoteBridgeRegistry reg = remoteRegistry;
+        if (reg != null) {
+            remoteRegistry = null;
+            try {
+                reg.shutdownAll();
+            } catch (Exception e) {
+                LOG.log(Level.WARNING, "[DebugBridge] RemoteBridgeRegistry failed to stop cleanly", e);
+            }
+        }
         WebUiServer ui = webUiServer;
         if (ui != null) {
             webUiServer = null;

@@ -484,4 +484,37 @@ class AbstractDebugBridgeModTest {
 
         assertEquals(firstPortsTriedCount, mod.portsTried.size(), "second startup attempt should be a no-op");
     }
+
+    @Test
+    void slashCommandParsingAndChatRedactionAreVersionAgnostic() {
+        assertTrue(AbstractDebugBridgeMod.isDebugBridgeSlashCommand("debugbridge"));
+        assertTrue(AbstractDebugBridgeMod.isDebugBridgeSlashCommand("  DebugBridge pair debugger.example.com ABCD "));
+        assertFalse(AbstractDebugBridgeMod.isDebugBridgeSlashCommand("debugbridgex"));
+        assertFalse(AbstractDebugBridgeMod.isDebugBridgeSlashCommand("gamemode creative"));
+
+        assertEquals(
+                "/debugbridge status",
+                AbstractDebugBridgeMod.sanitizeRecentChatEntry("/debugbridge pair debugger.example.com SECRET-CODE"));
+        assertEquals(
+                "/debugbridge disconnect all",
+                AbstractDebugBridgeMod.sanitizeRecentChatEntry("/debugbridge disconnect all"));
+
+        StubMod mod = new StubMod();
+        mod.config = mod.stubConfig;
+        assertFalse(mod.handleSlashCommand("say hello"));
+
+        assertTrue(mod.handleSlashCommand("debugbridge help"));
+        assertEquals(1, mod.infosDisplayed.size());
+        assertTrue(mod.infosDisplayed.get(0).contains("/debugbridge pair <endpoint> <code>"));
+
+        assertTrue(mod.handleSlashCommand("debugbridge pair only-one-arg"));
+        assertEquals(1, mod.errorsDisplayed.size());
+        assertTrue(mod.errorsDisplayed.get(0).contains("Usage: /debugbridge pair <endpoint> <code>"));
+
+        assertTrue(mod.handleSlashCommand("debugbridge status"));
+        assertEquals("Remote debuggers: none connected.", mod.infosDisplayed.get(1));
+
+        assertTrue(mod.handleSlashCommand("debugbridge disconnect debugger.example.com"));
+        assertEquals("No active remote debugger matching 'debugger.example.com'.", mod.infosDisplayed.get(2));
+    }
 }

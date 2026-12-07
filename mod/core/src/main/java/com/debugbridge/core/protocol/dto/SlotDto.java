@@ -13,6 +13,10 @@ package com.debugbridge.core.protocol.dto;
  */
 public final class SlotDto {
     public int idx;
+    public Integer containerSlot;
+    public Integer x;
+    public Integer y;
+    public Boolean active;
     public String container;
     public ItemStackDto item;
 }

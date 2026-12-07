@@ -15,6 +15,7 @@ import com.debugbridge.core.protocol.dto.SnapshotVehicleDto;
 import com.debugbridge.core.protocol.dto.SnapshotWorldDto;
 import com.debugbridge.core.protocol.dto.Vec3Dto;
 import com.debugbridge.core.recording.FrameCapturer;
+import com.debugbridge.core.remote.RemoteBridgeClient;
 import com.debugbridge.core.screen.ScreenInspectProvider;
 import com.debugbridge.core.screenshot.ScreenshotProvider;
 import com.debugbridge.core.session.SessionControlProvider;
@@ -59,6 +60,26 @@ public class DebugBridgeMod extends AbstractDebugBridgeMod implements ClientModI
         if (INSTANCE != null) {
             INSTANCE.handleClose();
         }
+    }
+
+    public static DebugBridgeMod getInstance() {
+        return INSTANCE;
+    }
+
+    public static java.util.List<RemoteBridgeClient.StatusSnapshot> currentRemoteStatuses() {
+        DebugBridgeMod inst = INSTANCE;
+        return inst != null ? inst.listRemoteStatuses() : java.util.List.of();
+    }
+
+    public static boolean handleLocalSlashCommand(String rawCommand) {
+        if (!isDebugBridgeSlashCommand(rawCommand)) {
+            return false;
+        }
+        DebugBridgeMod inst = INSTANCE;
+        if (inst != null) {
+            inst.handleSlashCommand(rawCommand);
+        }
+        return true;
     }
 
     @Override

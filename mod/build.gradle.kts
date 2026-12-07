@@ -7,11 +7,12 @@ plugins {
 
 allprojects {
     group = "com.debugbridge"
-    version = "2.1.0"
+    version = "2.2.0"
 
     repositories {
         mavenCentral()
         maven("https://maven.fabricmc.net/")
+        maven("https://libraries.minecraft.net")
     }
 }
 

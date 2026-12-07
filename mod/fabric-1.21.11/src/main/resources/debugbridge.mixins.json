@@ -3,6 +3,9 @@
   "package": "com.debugbridge.fabric12111.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "AbstractContainerScreenAccessor",
+    "ChatScreenCommandMixin",
+    "ClientPacketListenerCommandMixin",
     "EntityGlowMixin",
     "MinecraftClientMixin"
   ],

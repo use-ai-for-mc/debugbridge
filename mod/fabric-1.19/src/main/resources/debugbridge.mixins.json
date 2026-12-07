@@ -3,8 +3,12 @@
   "package": "com.debugbridge.fabric119.mixin",
   "compatibilityLevel": "JAVA_17",
   "client": [
+    "AbstractContainerScreenAccessor",
     "BlockGlowMixin",
+    "ChatScreenCommandMixin",
+    "ClientPacketListenerCommandMixin",
     "EntityGlowMixin",
+    "LocalPlayerCommandMixin",
     "MinecraftClientMixin"
   ],
   "injectors": {

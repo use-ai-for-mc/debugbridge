@@ -191,4 +191,44 @@ class GroovyBridgeTest {
                 result.error.contains("not found") || result.error.contains("Foo"),
                 "Expected class-not-found error, got: " + result.error);
     }
+
+    @Test
+    void testUnwrapAndTypeHelpersAvoidWrapperTraps() {
+        // 1. java.unwrap extracts raw object so identity-based Java maps/registries match cleanly
+        var unwrapRes = runtime.execute("""
+                def wrappedList = java.type("java.util.ArrayList").create()
+                wrappedList.add("key1")
+                def map = new java.util.IdentityHashMap()
+                def raw = java.unwrap(wrappedList)
+                map.put(raw, "FOUND")
+                return [
+                    wrappedMiss: map.getOrDefault(wrappedList, "MISS"),
+                    unwrappedHit: map.getOrDefault(java.unwrap(wrappedList), "MISS"),
+                    typeName: java.typeName(wrappedList),
+                    viaTypeObj: java.typeName(java.type(wrappedList))
+                ]
+                """);
+        assertTrue(unwrapRes.isSuccess(), "Error: " + unwrapRes.error);
+        Map<?, ?> m = (Map<?, ?>) unwrapRes.returnValue;
+        assertEquals("MISS", m.get("wrappedMiss"));
+        assertEquals("FOUND", m.get("unwrappedHit"));
+        assertEquals("java.util.ArrayList", m.get("typeName"));
+        assertEquals("java.util.ArrayList", m.get("viaTypeObj"));
+
+        // 2. Calling java.type(v.getClass()) gives an explicit self-correcting error message
+        var badGetClass = runtime.execute("""
+                def wrappedList = java.type("java.util.ArrayList").create()
+                return java.type(wrappedList.getClass())
+                """);
+        assertFalse(badGetClass.isSuccess());
+        assertTrue(badGetClass.error.contains("java.typeName(obj)"), "Got: " + badGetClass.error);
+
+        // 3. Missing property suggests matching fields/getters (even when prefixed with is/get)
+        var missingProp = runtime.execute("""
+                def list = java.type("java.util.ArrayList").create()
+                return list.isEmptyFlag
+                """);
+        assertFalse(missingProp.isSuccess());
+        assertTrue(missingProp.error.contains("isEmpty()"), "Got: " + missingProp.error);
+    }
 }

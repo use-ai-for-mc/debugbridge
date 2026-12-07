@@ -287,44 +287,32 @@ jobs:
             - `debugbridge-26.2-*.jar` — stable 26.2 line
             - `debugbridge-26.3-*.jar` — stable 26.3 line
 
-            ### New Minecraft lines
-            - Adds stable 26.3 support, including SDL/RenderPearl-compatible
-              screenshots, recording, session control, and item textures.
-            - Adds a complete exact-26.1 bridge, including native entity,
-              block, screenshot, recording, session-control, and GPU-backed
-              item-texture providers.
-            - Promotes the former 26.2 development module to stable Minecraft
-              26.2, with exact metadata and stable rendering/API targets.
+            ### Remote bridge pairing & `/debugbridge` commands
+            - Adds outbound remote WebSocket tunnel support (`RemoteBridgeClient`
+              and persistent profile storage) so authorized remote workspaces can
+              inspect and test a local client without port forwarding.
+            - Adds client-side `/debugbridge` commands (`pair`, `status`,
+              `disconnect`, `unpair`) with Brigadier tab-completion across all
+              supported versions, plus remote pairing controls in the bundled Web UI.
+            - Keeps the in-game viewport clean with no persistent HUD overlay
+              banner while a remote tunnel is active.
 
-            ### Safer recordings
-            - `record_video` now uses temporary storage by default with a
-              24-hour TTL and automatic cleanup.
-            - Set `storage: "persistent"` to keep captures under
-              `<gameDir>/debugbridge-recordings/`.
-            - Recording payloads now receive strict, centralized validation;
-              response metadata reports storage, directory, and expiry.
+            ### Richer `screenInspect` widget & container geometry
+            - Reports interactive screen widgets (`type`, `x`, `y`, `width`,
+              `height`, `message`, `active`, `visible`, `focused`) along with
+              `guiScale`, `mouseX`, and `mouseY`.
+            - Reports `AbstractContainerScreen` bounds (`leftPos`, `topPos`,
+              `imageWidth`, `imageHeight`, `hoveredSlot`) and per-slot screen
+              coordinates (`x`, `y`, `containerSlot`, `active`) across `1.19`,
+              `1.21.11`, `26.1`, `26.2`, and `26.3`.
 
-            ### Reliability and hardening
-            - `runCommand` keeps the same opt-in wire contract but now uses a
-              native per-version provider instead of a Groovy round-trip.
-            - Configuration values are deserialized and range-validated before
-              use, while the legacy `lua` config block remains supported.
-            - Object references are bounded, script execution reuses its worker,
-              mapping search avoids redundant passes, and errors are formatted
-              consistently without leaking unnecessary Java internals.
-            - Recording lifecycle, disconnect errors, texture-provider cleanup,
-              and entity/equipment refresh races are handled more defensively.
-
-            ### Web UI
-            - Improves inventory slot/component rendering and extracted the
-              repeated slot presentation into a shared component.
-            - Adds renderer-fallback indicators and fixes entity texture/status
-              races and stale timers.
-            - Adds unit coverage for bridge services and entity/block stores.
+            ### Groovy scripting ergonomics
+            - Expands `GroovyJavaObject` and `JavaHelpers` member lookup for
+              inspecting non-public fields and methods during live UI debugging.
 
             ### Compatibility
-            - The endpoint set and Groovy 5 scripting model remain compatible
-              with v2.0.0.
+            - Fully backwards-compatible with v2.0.0 / v2.1.0 endpoints and the
+              Groovy 5 scripting runtime.
             - Existing opt-in gates for `runCommand` and session control remain
               disabled by default.
 

@@ -84,7 +84,7 @@ public class GroovyJavaObject extends GroovyObjectSupport {
         }
 
         throw new MissingPropertyException("No field or zero-arg getter '" + name + "' on " + mojangTypeName
-                + ". Did you mean a method call: obj." + name + "(...) ?");
+                + ". Did you mean a method call: obj." + name + "(...) ?" + suggestProperties(name.toLowerCase()));
     }
 
     @Override
@@ -257,5 +257,56 @@ public class GroovyJavaObject extends GroovyObjectSupport {
             sb.append("\n  Did you mean: ").append(String.join(", ", matches.subList(0, n)));
         }
         return sb.toString();
+    }
+
+    String suggestProperties(String wantedLower) {
+        Set<Class<?>> hierarchy = new LinkedHashSet<>();
+        ReflectUtil.collectHierarchy(declaredType, hierarchy);
+        Set<String> seen = new LinkedHashSet<>();
+        List<String> matches = new ArrayList<>();
+        String stripped = wantedLower.startsWith("is") && wantedLower.length() > 2
+                ? wantedLower.substring(2)
+                : (wantedLower.startsWith("get") && wantedLower.length() > 3 ? wantedLower.substring(3) : wantedLower);
+        for (Class<?> c : hierarchy) {
+            if (c == Object.class) continue;
+            for (Field f : c.getDeclaredFields()) {
+                if (f.isSynthetic()) continue;
+                String fname = bridge.getFieldMojangName(c, f);
+                if (fname.indexOf('$') >= 0 || !seen.add(fname)) continue;
+                String lower = fname.toLowerCase();
+                if (fuzzyMemberMatch(lower, wantedLower, stripped)) {
+                    matches.add(fname);
+                }
+            }
+            for (Method m : c.getDeclaredMethods()) {
+                if (Modifier.isPrivate(m.getModifiers()) || m.isSynthetic() || m.getParameterCount() != 0) continue;
+                if (m.getReturnType() == void.class) continue;
+                String mname = bridge.getMethodMojangName(c, m);
+                String entry = mname + "()";
+                if (mname.indexOf('$') >= 0 || !seen.add(entry)) continue;
+                String lower = mname.toLowerCase();
+                if (fuzzyMemberMatch(lower, wantedLower, stripped)) {
+                    matches.add(entry);
+                }
+            }
+        }
+        if (matches.isEmpty()) {
+            return "";
+        }
+        int n = Math.min(matches.size(), 10);
+        return "\n  Matching fields/getters: " + String.join(", ", matches.subList(0, n));
+    }
+
+    private static boolean fuzzyMemberMatch(String candidateLower, String wantedLower, String strippedWanted) {
+        if (candidateLower.contains(wantedLower) || candidateLower.contains(strippedWanted)) {
+            return true;
+        }
+        String strippedCandidate = candidateLower.startsWith("is") && candidateLower.length() > 2
+                ? candidateLower.substring(2)
+                : (candidateLower.startsWith("get") && candidateLower.length() > 3
+                        ? candidateLower.substring(3)
+                        : candidateLower);
+        return strippedCandidate.length() >= 4
+                && (wantedLower.contains(strippedCandidate) || strippedWanted.contains(strippedCandidate));
     }
 }

@@ -20,8 +20,19 @@ public final class ScreenInspectDto {
     public boolean open;
     public String type;
     public String title;
+    public Integer width;
+    public Integer height;
+    public Integer guiScale;
+    public Integer mouseX;
+    public Integer mouseY;
     public String menuClass;
+    public Integer leftPos;
+    public Integer topPos;
+    public Integer imageWidth;
+    public Integer imageHeight;
+    public Integer hoveredSlot;
     public List<SlotDto> slots;
+    public List<ScreenWidgetDto> widgets;
     /** Pass-through JSON map keyed by itemId; populated by the handler when
      * {@code includeIcons=true}. Shape: {@code {itemId: {base64Png, width,
      * height, spriteName?}}}. Stays as raw JSON (rather than a typed DTO)
