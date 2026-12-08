@@ -7,11 +7,15 @@ import com.debugbridge.core.protocol.dto.SlotDto;
 import com.debugbridge.core.screen.ScreenInspectProvider;
 import com.debugbridge.fabric119.mixin.AbstractContainerScreenAccessor;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -21,6 +25,9 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
 public class Minecraft119ScreenInspectProvider implements ScreenInspectProvider {
+
+    private static final int MAX_WIDGET_DEPTH = 5;
+    private static final int MAX_WIDGETS = 250;
 
     @Override
     public ScreenInspectDto inspectCurrentScreen() throws Exception {
@@ -66,21 +73,8 @@ public class Minecraft119ScreenInspectProvider implements ScreenInspectProvider 
         }
 
         List<ScreenWidgetDto> widgets = new ArrayList<>();
-        for (GuiEventListener child : screen.children()) {
-            if (child instanceof AbstractWidget w) {
-                ScreenWidgetDto wd = new ScreenWidgetDto();
-                wd.type = w.getClass().getName();
-                wd.x = w.x;
-                wd.y = w.y;
-                wd.width = w.getWidth();
-                wd.height = w.getHeight();
-                wd.message = w.getMessage() != null ? w.getMessage().getString() : "";
-                wd.active = w.active;
-                wd.visible = w.visible;
-                wd.focused = w.isFocused();
-                widgets.add(wd);
-            }
-        }
+        Set<GuiEventListener> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        collectWidgets(screen.children(), widgets, visited, 0);
         if (!widgets.isEmpty()) {
             dto.widgets = widgets;
         }
@@ -128,5 +122,42 @@ public class Minecraft119ScreenInspectProvider implements ScreenInspectProvider 
             dto.slots = slots;
         }
         return dto;
+    }
+
+    private static void collectWidgets(
+            List<? extends GuiEventListener> children,
+            List<ScreenWidgetDto> out,
+            Set<GuiEventListener> visited,
+            int depth) {
+        if (children == null || depth > MAX_WIDGET_DEPTH || out.size() >= MAX_WIDGETS) {
+            return;
+        }
+        for (GuiEventListener child : children) {
+            if (child == null || !visited.add(child)) {
+                continue;
+            }
+            if (child instanceof AbstractWidget w) {
+                ScreenWidgetDto wd = new ScreenWidgetDto();
+                wd.type = w.getClass().getName();
+                wd.x = w.x;
+                wd.y = w.y;
+                wd.width = w.getWidth();
+                wd.height = w.getHeight();
+                wd.message = w.getMessage() != null ? w.getMessage().getString() : "";
+                wd.active = w.active;
+                wd.visible = w.visible;
+                wd.focused = w.isFocused();
+                out.add(wd);
+                if (out.size() >= MAX_WIDGETS) {
+                    return;
+                }
+            }
+            if (child instanceof ContainerEventHandler container && depth < MAX_WIDGET_DEPTH) {
+                collectWidgets(container.children(), out, visited, depth + 1);
+                if (out.size() >= MAX_WIDGETS) {
+                    return;
+                }
+            }
+        }
     }
 }

@@ -1,6 +1,7 @@
 package com.debugbridge.fabric12111;
 
 import com.debugbridge.core.entity.NearbyEntitiesProvider;
+import com.debugbridge.core.entity.ViewAngleMath;
 import com.debugbridge.core.protocol.dto.EntityDetailsDto;
 import com.debugbridge.core.protocol.dto.EntityEquipmentItemDto;
 import com.debugbridge.core.protocol.dto.EntityFrameItemDto;
@@ -24,6 +25,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Native nearby-entities query for Minecraft 1.21.11.
@@ -47,6 +49,8 @@ public class Minecraft12111NearbyEntitiesProvider implements NearbyEntitiesProvi
                 double px = mc.player.getX();
                 double py = mc.player.getY();
                 double pz = mc.player.getZ();
+                Vec3 eye = mc.player.getEyePosition();
+                Vec3 look = mc.player.getLookAngle();
                 double rangeSq = range * range;
 
                 List<EntityEntry> entries = new ArrayList<>();
@@ -73,6 +77,9 @@ public class Minecraft12111NearbyEntitiesProvider implements NearbyEntitiesProvi
                     dto.id = entity.getId();
                     dto.type = entity.getClass().getName();
                     dto.distance = Math.round(entry.distance * 10.0) / 10.0;
+                    Vec3 center = entity.getBoundingBox().getCenter();
+                    dto.angleFromCrosshairDeg = ViewAngleMath.angleFromCrosshairDeg(
+                            look.x, look.y, look.z, center.x - eye.x, center.y - eye.y, center.z - eye.z);
                     dto.x = Math.round(entity.getX() * 10.0) / 10.0;
                     dto.y = Math.round(entity.getY() * 10.0) / 10.0;
                     dto.z = Math.round(entity.getZ() * 10.0) / 10.0;
@@ -140,6 +147,11 @@ public class Minecraft12111NearbyEntitiesProvider implements NearbyEntitiesProvi
                 dto.y = target.getY();
                 dto.z = target.getZ();
                 dto.distance = Math.round(target.distanceTo(mc.player) * 10.0) / 10.0;
+                Vec3 eye = mc.player.getEyePosition();
+                Vec3 look = mc.player.getLookAngle();
+                Vec3 center = target.getBoundingBox().getCenter();
+                dto.angleFromCrosshairDeg = ViewAngleMath.angleFromCrosshairDeg(
+                        look.x, look.y, look.z, center.x - eye.x, center.y - eye.y, center.z - eye.z);
 
                 if (target instanceof ItemFrame frame) {
                     ItemStack framed = frame.getItem();

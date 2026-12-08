@@ -30,6 +30,7 @@ public final class EntityDetailsDto {
     public Double y;
     public Double z;
     public Double distance;
+    public Double angleFromCrosshairDeg;
 
     // ItemFrame / Display.ItemDisplay variants.
     public EntityFrameItemDto frameItem;

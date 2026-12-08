@@ -11,6 +11,7 @@ public final class EntitySummaryDto {
     public int id;
     public String type;
     public double distance;
+    public Double angleFromCrosshairDeg;
     public double x;
     public double y;
     public double z;

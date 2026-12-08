@@ -14,26 +14,14 @@ public final class RecordingRequestParams {
 
     public static RecordingRequest fromPayload(String requestId, JsonObject payload) {
         JsonObject p = payload;
-        if (p == null || !p.has("frames")) {
-            throw new IllegalArgumentException("'frames' is required");
+        if (p == null) {
+            throw new IllegalArgumentException("Either 'frames' or 'durationMs' is required");
         }
 
-        int frames;
-        try {
-            frames = p.get("frames").getAsInt();
-        } catch (Exception e) {
-            throw new IllegalArgumentException("'frames' must be an integer");
-        }
-        if (frames < 1) {
-            throw new IllegalArgumentException("frames=" + frames + " must be >= 1");
-        }
-        if (frames > RecordingRequest.MAX_FRAMES) {
-            throw new IllegalArgumentException(
-                    "frames=" + frames + " exceeds MAX_FRAMES=" + RecordingRequest.MAX_FRAMES);
-        }
-
+        boolean hasExplicitInterval = false;
         long intervalMs = RecordingRequest.INTERVAL_EVERY_FRAME;
         if (p.has("interval") && !p.get("interval").isJsonNull()) {
+            hasExplicitInterval = true;
             JsonElement iv = p.get("interval");
             if (iv.isJsonPrimitive() && iv.getAsJsonPrimitive().isString()) {
                 String s = iv.getAsString();
@@ -43,13 +31,71 @@ public final class RecordingRequestParams {
                 // intervalMs stays at INTERVAL_EVERY_FRAME.
             } else if (iv.isJsonPrimitive() && iv.getAsJsonPrimitive().isNumber()) {
                 double ms = iv.getAsDouble();
-                if (ms < 1.0) {
+                if (!Double.isFinite(ms) || ms < 1.0) {
                     throw new IllegalArgumentException("interval=" + ms + " must be >= 1 ms");
                 }
                 intervalMs = Math.round(ms);
             } else {
                 throw new IllegalArgumentException("interval must be \"frame\" or a number of ms");
             }
+        } else {
+            JsonElement ivMs = (p.has("intervalMs") && !p.get("intervalMs").isJsonNull())
+                    ? p.get("intervalMs")
+                    : ((p.has("interval_ms") && !p.get("interval_ms").isJsonNull()) ? p.get("interval_ms") : null);
+            if (ivMs != null) {
+                if (!ivMs.isJsonPrimitive() || !ivMs.getAsJsonPrimitive().isNumber()) {
+                    throw new IllegalArgumentException("intervalMs must be a number of ms");
+                }
+                double ms = ivMs.getAsDouble();
+                if (!Double.isFinite(ms) || ms < 1.0) {
+                    throw new IllegalArgumentException("interval=" + ms + " must be >= 1 ms");
+                }
+                intervalMs = Math.round(ms);
+                hasExplicitInterval = true;
+            }
+        }
+
+        boolean hasFrames = p.has("frames") && !p.get("frames").isJsonNull();
+        JsonElement durEl = (p.has("durationMs") && !p.get("durationMs").isJsonNull())
+                ? p.get("durationMs")
+                : ((p.has("duration_ms") && !p.get("duration_ms").isJsonNull()) ? p.get("duration_ms") : null);
+
+        int frames;
+        if (hasFrames) {
+            try {
+                frames = p.get("frames").getAsInt();
+            } catch (Exception e) {
+                throw new IllegalArgumentException("'frames' must be an integer");
+            }
+            if (frames < 1) {
+                throw new IllegalArgumentException("frames=" + frames + " must be >= 1");
+            }
+            if (frames > RecordingRequest.MAX_FRAMES) {
+                throw new IllegalArgumentException(
+                        "frames=" + frames + " exceeds MAX_FRAMES=" + RecordingRequest.MAX_FRAMES);
+            }
+        } else if (durEl != null) {
+            if (!durEl.isJsonPrimitive() || !durEl.getAsJsonPrimitive().isNumber()) {
+                throw new IllegalArgumentException("'durationMs' must be a number of ms");
+            }
+            double durationMs = durEl.getAsDouble();
+            if (!Double.isFinite(durationMs) || durationMs < 1.0) {
+                throw new IllegalArgumentException("durationMs=" + durationMs + " must be >= 1 ms");
+            }
+            if (!hasExplicitInterval) {
+                intervalMs = 150L;
+            } else if (intervalMs == RecordingRequest.INTERVAL_EVERY_FRAME) {
+                throw new IllegalArgumentException(
+                        "durationMs cannot be combined with interval=\"frame\"; specify numeric interval in ms or explicit 'frames'");
+            }
+            long derived = Math.max(2L, Math.round(durationMs / (double) intervalMs));
+            if (derived > RecordingRequest.MAX_FRAMES) {
+                throw new IllegalArgumentException(
+                        "Derived frames=" + derived + " exceeds MAX_FRAMES=" + RecordingRequest.MAX_FRAMES);
+            }
+            frames = (int) derived;
+        } else {
+            throw new IllegalArgumentException("Either 'frames' or 'durationMs' is required");
         }
 
         RecordingRequest.OutputMode output = RecordingRequest.OutputMode.GRID;

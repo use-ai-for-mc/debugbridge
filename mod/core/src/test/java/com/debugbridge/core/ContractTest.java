@@ -17,6 +17,7 @@ import com.debugbridge.core.protocol.dto.EntityPrimaryEquipmentDto;
 import com.debugbridge.core.protocol.dto.EntitySummaryDto;
 import com.debugbridge.core.protocol.dto.ItemStackDto;
 import com.debugbridge.core.protocol.dto.ScreenInspectDto;
+import com.debugbridge.core.protocol.dto.ScreenWidgetDto;
 import com.debugbridge.core.protocol.dto.SlotDto;
 import com.debugbridge.core.protocol.dto.SnapshotDto;
 import com.debugbridge.core.protocol.dto.SnapshotPlayerDto;
@@ -437,6 +438,79 @@ class ContractTest {
                         .get("container")
                         .getAsString(),
                 "Theme 1 regression: slots[].container must be Mojang-mapped on the wire");
+    }
+
+    @Test
+    void testScreenInspectV2GeometryWidgetsAndMappingResolution() throws Exception {
+        ScreenInspectDto dto = new ScreenInspectDto();
+        dto.open = true;
+        dto.type = "net.minecraft.client.gui.screens.inventory.ContainerScreen";
+        dto.title = "Chest";
+        dto.width = 480;
+        dto.height = 270;
+        dto.guiScale = 2;
+        dto.mouseX = 200;
+        dto.mouseY = 120;
+        dto.menuClass = "net.minecraft.world.inventory.ChestMenu";
+        dto.leftPos = 152;
+        dto.topPos = 52;
+        dto.imageWidth = 176;
+        dto.imageHeight = 166;
+        dto.hoveredSlot = 0;
+
+        SlotDto slot = new SlotDto();
+        slot.idx = 0;
+        slot.containerSlot = 0;
+        slot.x = 160;
+        slot.y = 70;
+        slot.active = true;
+        slot.container = "net.minecraft.class_1277";
+        dto.slots = List.of(slot);
+
+        ScreenWidgetDto widget = new ScreenWidgetDto();
+        widget.type = "net.minecraft.class_1277";
+        widget.x = 10;
+        widget.y = 20;
+        widget.width = 100;
+        widget.height = 20;
+        widget.message = "Done";
+        widget.active = true;
+        widget.visible = true;
+        widget.focused = false;
+        dto.widgets = List.of(widget);
+        stubScreenInspect = dto;
+
+        JsonObject result = call("screenInspect").getAsJsonObject("result");
+        assertEquals(480, result.get("width").getAsInt());
+        assertEquals(270, result.get("height").getAsInt());
+        assertEquals(2, result.get("guiScale").getAsInt());
+        assertEquals(200, result.get("mouseX").getAsInt());
+        assertEquals(120, result.get("mouseY").getAsInt());
+        assertEquals(152, result.get("leftPos").getAsInt());
+        assertEquals(52, result.get("topPos").getAsInt());
+        assertEquals(176, result.get("imageWidth").getAsInt());
+        assertEquals(166, result.get("imageHeight").getAsInt());
+        assertEquals(0, result.get("hoveredSlot").getAsInt());
+
+        JsonObject wireSlot = result.getAsJsonArray("slots").get(0).getAsJsonObject();
+        assertEquals(0, wireSlot.get("containerSlot").getAsInt());
+        assertEquals(160, wireSlot.get("x").getAsInt());
+        assertEquals(70, wireSlot.get("y").getAsInt());
+        assertTrue(wireSlot.get("active").getAsBoolean());
+        assertEquals(
+                "net.minecraft.world.SimpleContainer", wireSlot.get("container").getAsString());
+
+        JsonObject wireWidget = result.getAsJsonArray("widgets").get(0).getAsJsonObject();
+        assertEquals(
+                "net.minecraft.world.SimpleContainer", wireWidget.get("type").getAsString());
+        assertEquals(10, wireWidget.get("x").getAsInt());
+        assertEquals(20, wireWidget.get("y").getAsInt());
+        assertEquals(100, wireWidget.get("width").getAsInt());
+        assertEquals(20, wireWidget.get("height").getAsInt());
+        assertEquals("Done", wireWidget.get("message").getAsString());
+        assertTrue(wireWidget.get("active").getAsBoolean());
+        assertTrue(wireWidget.get("visible").getAsBoolean());
+        assertFalse(wireWidget.get("focused").getAsBoolean());
     }
 
     @Test
