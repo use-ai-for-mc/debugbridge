@@ -11,7 +11,7 @@ dependencies {
     implementation("org.java-websocket:Java-WebSocket:1.6.0")
 
     // Gson - JSON serialization
-    implementation("com.google.code.gson:gson:2.14.0")
+    implementation("com.google.code.gson:gson:2.15.0")
 
     // Brigadier - provided at runtime by every Minecraft client (1.19 .. 26.3)
     compileOnly("com.mojang:brigadier:1.0.18")
